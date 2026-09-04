@@ -23,7 +23,7 @@ Swallowチームが実装したベンチマークの一覧は `lighteval tasks l
 * コンテキスト長さ：最長32,768トークン．
 * 生成パラメータ：推論型モデルは確率的デコーディング（temperature=0.6, top-p=0.95）．非推論型モデルは原則として貪欲法（temperature=0）で，推奨設定のあるベンチマークはそれに従う．  
   生成パラメータを受け付けないプロプライエタリモデルは指定なし．  
-* 試行回数：MCLM MATH-100（日本語）, GPQA（Diamond）, AIME 2024–2025 は4回，MT-Benchは5回，LiveCodeBench, JHumanEval は10回，その他は1回．
+* 試行回数：MCLM MATH-100（日本語）, GPQA（Diamond）, AIME 2024–2026 は4回，MT-Benchは5回，LiveCodeBench, JHumanEval は10回，その他は1回．
 
 ## 日本語のベンチマーク
 
@@ -324,8 +324,8 @@ MMLU-Pro [Wang et al. (2024)](https://openreview.net/forum?id=y10DM6R2r3) の低
 * 実装の出典：lighteval標準実装 `lighteval|math_500` の出力トークン数制限を解除しています．
 * 派生版：`swallow|math_500_N{4,8,16,32,64,128}` を指定することで，Pass@KおよびMaj@Kを評価できます．この場合の推奨設定は temperature=0.6, top-p=0.95 です．
 
-### AIME 2024–2025
-AIME（American Invitational Mathematics Examination）の2024年と2025年の過去問から構成される，数学オリンピック予選相当の数学能力を問うベンチマークです．  
+### AIME 2024–2026
+AIME（American Invitational Mathematics Examination）の2024年から2026年の過去問から構成される，数学オリンピック予選相当の数学能力を問うベンチマークです．
 AIMEは主に米国高校生を対象とする試験で，代数・幾何・数論・確率・組合せ論から出題され，整数解を回答します．
 
 * タスク分類：数学
@@ -334,11 +334,12 @@ AIMEは主に米国高校生を対象とする試験で，代数・幾何・数�
 * データセット
   * 2024年：[HuggingFaceH4/aime_2024](https://huggingface.co/datasets/HuggingFaceH4/aime_2024)
   * 2025年：[yentinglin/aime_2025](https://huggingface.co/datasets/yentinglin/aime_2025)
-* 設問数：60問
+  * 2026年：[MathArena/aime_2026](https://huggingface.co/datasets/MathArena/aime_2026)
+* 設問数：90問
 * CoTプロンプト：あり
 * 評価尺度：正解率．
-* 実装の出典：lighteval標準実装 `lighteval|aime{24,25}` の出力トークン数制限を解除しています．
-* 派生版：`swallow|aime_N{4,8,16,32,64,128}` を指定することで，Pass@KおよびMaj@Kを評価できます．この場合の推奨設定は temperature=0.6, top-p=0.95 です．
+* 実装の出典：lighteval標準実装 `lighteval|aime{24,25}` の出力トークン数制限を解除し，2026年分は MathArena のデータセットを追加しています．
+* 派生版：`swallow|aime_N{4,8,16,32,64,128,256}` を指定することで，Pass@K，Maj@KおよびAvg@Kを評価できます．単一年だけ評価する場合は `swallow|aime_N32:26` のように年を指定します．この場合の推奨設定は temperature=0.6, top-p=0.95 です．
 
 ### HumanEval
 コード生成能力を評価するベンチマークです．

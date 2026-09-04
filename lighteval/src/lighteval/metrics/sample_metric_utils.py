@@ -63,12 +63,12 @@ def normalize_multiple_extractions(extracted_list) -> str:
     return combined
 
 def create_sampling_metric_fn(base_metric: SampleLevelMetric, k: int, metric_type: str) -> callable:
-    """Pass@KとMaj@K共通のメトリクス関数作成
+    """Pass@K, Maj@K, Avg@K共通のメトリクス関数作成
     
     Args:
         base_metric: 基となるSampleLevelMetric
         k: K値
-        metric_type: "pass" または "maj"
+        metric_type: "pass", "maj", または "avg"
         
     Returns:
         サンプリングベースのメトリクス関数
@@ -95,6 +95,15 @@ def create_sampling_metric_fn(base_metric: SampleLevelMetric, k: int, metric_typ
             num_samples = len(predictions)
             num_correct = sum(scores)
             result = estimate_pass_at_k(num_samples=num_samples, num_correct=num_correct, k=k)
+
+        elif metric_type == "avg":
+            scores = []
+            for pred in predictions[:k]:
+                temp_doc = copy.deepcopy(formatted_doc)
+                score = base_metric.sample_level_fn(golds=golds, predictions=[pred], formatted_doc=temp_doc, **kwargs)
+                scores.append(float(score))
+
+            result = sum(scores) / k
             
         elif metric_type == "maj":
             # Maj@K計算
@@ -145,15 +154,15 @@ def create_sampling_metric_fn(base_metric: SampleLevelMetric, k: int, metric_typ
     
     return sampling_metric_fn
 
-def create_sampling_metrics(base_metric: SampleLevelMetric, k_values: List[int], num_samples: int, metric_type: Literal["pass", "maj"]) -> List[SampleLevelMetric]:
+def create_sampling_metrics(base_metric: SampleLevelMetric, k_values: List[int], num_samples: int, metric_type: Literal["pass", "maj", "avg"]) -> List[SampleLevelMetric]:
     """
-    SampleLevelMetricから複数のK値に対してサンプリングベースのメトリクス（Pass@KまたはMaj@K）を作成します。
+    SampleLevelMetricから複数のK値に対してサンプリングベースのメトリクス（Pass@K, Maj@K, Avg@K）を作成します。
     
     Args:
         base_metric: 基となるSampleLevelMetric
         k_values: K値のリスト
         num_samples: サンプリング数
-        metric_type: メトリクスタイプ（"pass" または "maj"）
+        metric_type: メトリクスタイプ（"pass", "maj", または "avg"）
     
     Returns:
         サンプリングベースのメトリクスのリスト
@@ -175,6 +184,8 @@ def create_sampling_metrics(base_metric: SampleLevelMetric, k_values: List[int],
             sampling_fn = create_sampling_metric_fn(base_metric, k, metric_type="pass")
         elif metric_type == "maj":
             sampling_fn = create_sampling_metric_fn(base_metric, k, metric_type="maj")
+        elif metric_type == "avg":
+            sampling_fn = create_sampling_metric_fn(base_metric, k, metric_type="avg")
         else:
             raise ValueError(f"Unknown metric_type: {metric_type}")
         
@@ -225,3 +236,18 @@ def create_majk_metrics(base_metric: SampleLevelMetric, k_values: List[int], num
         Maj@Kメトリクスのリスト
     """
     return create_sampling_metrics(base_metric, k_values, num_samples, metric_type="maj")
+
+
+def create_avgk_metrics(base_metric: SampleLevelMetric, k_values: List[int], num_samples: int) -> List[SampleLevelMetric]:
+    """
+    SampleLevelMetricから複数のK値に対してAvg@Kメトリクスを作成します。
+
+    Args:
+        base_metric: 基となるSampleLevelMetric
+        k_values: Avg@KのK値のリスト
+        num_samples: サンプリング数
+
+    Returns:
+        Avg@Kメトリクスのリスト
+    """
+    return create_sampling_metrics(base_metric, k_values, num_samples, metric_type="avg")

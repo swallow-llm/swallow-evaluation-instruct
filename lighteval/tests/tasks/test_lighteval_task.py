@@ -70,6 +70,7 @@ def test_dataset_filter():
         ("pass@1:32_samples", 32),
         ("pass@10:64_samples", 64),
         ("codegen_pass@1:16", 16),
+        ("extractive_match_avg@32:32", 32),
         ("other_name@2", 2),
         ("other_name", 1),
     ],

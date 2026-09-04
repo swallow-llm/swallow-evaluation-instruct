@@ -1080,11 +1080,32 @@ AGGREGATE_CONF = [
             'task_key': 'swallow|math_500|0'
         }
     },
-    # AIME 2024--2025    
-    # タスク名を aime:{24,25} に変更したので --tasks "swallow|aime|0" で実行すればよい
-    # スコア一覧表の Task列には swallow:aime:24:0, swallow:aime:25:0 と表示される
+    # AIME 2024--2026
+    # タスク名を aime:{24,25,26} に変更したので --tasks "swallow|aime|0" で実行すればよい
+    # スコア一覧表の Task列には swallow:aime:24:0, swallow:aime:25:0, swallow:aime:26:0 と表示される
     {
         "display_name": "aime_2024_2025",
+        "func": micro_average,
+        "func_args": {
+            'metric_key': 'extractive_match',
+            'white_list': ['24', '25'],
+        },
+        'target': {
+            'task_key': 'swallow|aime|0'
+        }
+    },
+    {
+        "display_name": "aime_2026",
+        "func": pick,
+        "func_args": {
+            'metric_key': 'extractive_match'
+        },
+        'target': {
+            'task_key': 'swallow|aime:26|0'
+        }
+    },
+    {
+        "display_name": "aime_2024_2026",
         "func": micro_average,
         "func_args": {
             'metric_key': 'extractive_match'
@@ -1192,8 +1213,8 @@ AGGREGATE_CONF = [
     # ここから下に新しいベンチマークを追加しないでください
 ]
 
-# Pass@K, Maj@K の定義．数が多すぎるので自動で追加します
-NUM_SAMPLE = 16
+# Pass@K, Maj@K, Avg@K の定義．数が多すぎるので自動で追加します
+NUM_SAMPLE = 32
 _AGGREGATE_CONF = []
 lst_dict_sampling_metric_tasks = [
     {
@@ -1230,7 +1251,22 @@ lst_dict_sampling_metric_tasks = [
         "task_id": "swallow|aime_N{num_sample}|0",
         "func": micro_average,
         "metric_prefix": "extractive_match",
+        "func_args": {
+            "white_list": ["24", "25"],
+        },
         "display_name": "aime_2024_2025_{metric}@{num_k}:{num_sample}",
+    },
+    {
+        "task_id": "swallow|aime_N{num_sample}:26|0",
+        "func": pick,
+        "metric_prefix": "extractive_match",
+        "display_name": "aime_2026_{metric}@{num_k}:{num_sample}",
+    },
+    {
+        "task_id": "swallow|aime_N{num_sample}|0",
+        "func": micro_average,
+        "metric_prefix": "extractive_match",
+        "display_name": "aime_2024_2026_{metric}@{num_k}:{num_sample}",
     },
     {
         "task_id": "swallow|imo_answerbench_N{num_sample}|0",
@@ -1244,13 +1280,14 @@ for config in lst_dict_sampling_metric_tasks:
     metric_prefix = config["metric_prefix"]
     display_name = config["display_name"]
     function = config["func"]
-    for metric in ["pass", "maj"]:
-        for num_k in [1, 4, 16]:
+    for metric in ["pass", "maj", "avg"]:
+        for num_k in [1, 2, 4, 8, 16, 32]:
             _cfg = {
                 "display_name": display_name.format(metric=metric, num_k=num_k, num_sample=NUM_SAMPLE),
                 "func": function,
                 "func_args": {
-                    "metric_key": f"{metric_prefix}_{metric}@{num_k}:{NUM_SAMPLE}"
+                    "metric_key": f"{metric_prefix}_{metric}@{num_k}:{NUM_SAMPLE}",
+                    **config.get("func_args", {}),
                 },
                 "target": {
                     "task_key": task_id.format(num_sample=NUM_SAMPLE)
@@ -1285,7 +1322,7 @@ AGGREGATE_CONF += [
     # ここから下に新しいベンチマークを追加しないでください
 ]
 
-# Pass@1:4 の定義（MATH-100-Ja, GPQA:diamond, AIME24--25）
+# Pass@1:4 の定義（MATH-100-Ja, GPQA:diamond, AIME24--26）
 AGGREGATE_CONF += [
     {
         "display_name": "mclm_math_100_japanese_pass@1:4",
@@ -1309,6 +1346,27 @@ AGGREGATE_CONF += [
     },
     {
         "display_name": "aime_2024_2025_pass@1:4",
+        "func": micro_average,
+        "func_args": {
+            "metric_key": "extractive_match_pass@1:4",
+            "white_list": ["24", "25"],
+        },
+        "target": {
+            "task_key": "swallow|aime_N4|0"
+        }
+    },
+    {
+        "display_name": "aime_2026_pass@1:4",
+        "func": pick,
+        "func_args": {
+            "metric_key": "extractive_match_pass@1:4"
+        },
+        "target": {
+            "task_key": "swallow|aime_N4:26|0"
+        }
+    },
+    {
+        "display_name": "aime_2024_2026_pass@1:4",
         "func": micro_average,
         "func_args": {
             "metric_key": "extractive_match_pass@1:4"

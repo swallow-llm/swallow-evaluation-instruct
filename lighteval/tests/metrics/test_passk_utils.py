@@ -7,6 +7,7 @@ import numpy as np
 from unittest.mock import Mock
 
 from lighteval.metrics.sample_metric_utils import (
+    create_avgk_metrics,
     create_passk_metrics,
     create_sampling_metric_fn
 )
@@ -238,6 +239,38 @@ class TestCreatePassKMetrics:
         assert len(metrics) == 2
         assert metrics[0].metric_name == "test_metric_pass@1:20"
         assert metrics[1].metric_name == "test_metric_pass@5:20"
+
+
+class TestCreateAvgKMetrics:
+    """Test the create_avgk_metrics function."""
+
+    def setup_method(self):
+        """Set up test fixtures."""
+        self.base_metric = Mock(spec=SampleLevelMetric)
+        self.base_metric.metric_name = "test_metric"
+        self.base_metric.use_case = MetricUseCase.ACCURACY
+        self.base_metric.sample_level_fn = Mock(side_effect=lambda golds, predictions, formatted_doc, **kwargs: predictions[0] == "correct")
+        self.base_metric.corpus_level_fn = lambda scores: sum(scores) / len(scores) if scores else 0.0
+
+    def test_create_multiple_k_values(self):
+        """Test creating Avg@K metrics for multiple k values."""
+        metrics = create_avgk_metrics(self.base_metric, k_values=[1, 3], num_samples=10)
+
+        assert len(metrics) == 2
+        assert metrics[0].metric_name == "test_metric_avg@1:10"
+        assert metrics[1].metric_name == "test_metric_avg@3:10"
+        assert metrics[0].category == MetricCategory.GENERATIVE_SAMPLING
+        assert metrics[0].use_case == MetricUseCase.ACCURACY
+
+    def test_avgk_score_uses_first_k_predictions(self):
+        """Test Avg@K computes mean per-sample accuracy over the first K predictions."""
+        metrics = create_avgk_metrics(self.base_metric, k_values=[3], num_samples=5)
+        formatted_doc = Mock(spec=Doc)
+        predictions = ["correct", "wrong", "correct", "wrong", "wrong"]
+
+        result = metrics[0].sample_level_fn(golds=["correct"], predictions=predictions, formatted_doc=formatted_doc)
+
+        assert result == pytest.approx(2 / 3)
 
 
 class TestIntegration:

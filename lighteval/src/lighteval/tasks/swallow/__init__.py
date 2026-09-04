@@ -26,7 +26,7 @@ from .mmlu_english import mmlu_english_tasks
 from .english_mt_bench.main import mt_bench_english_swallow, mt_bench_english_swallow_gpt4o_judge
 from .mifeval_ja.main import mifeval_ja
 from .gpqa import gpqa_diamond_instruct_swallow, lst_gpqa_diamond_instruct_swallow_passk_majk
-from .aime import aime_24_swallow, aime_25_swallow, lst_aime_swallow_passk_majk
+from .aime import aime_24_swallow, aime_25_swallow, aime_26_swallow, lst_aime_swallow_passk_majk
 from .math_500 import math_500_swallow, lst_math_500_swallow_passk_majk
 from .lcb_swallow import lcb_swallow_tasks
 from .humaneval_series import humaneval, humanevalplus
@@ -55,6 +55,7 @@ TASKS_TABLE = [
     math_500_swallow,
     aime_24_swallow,
     aime_25_swallow,
+    aime_26_swallow,
     humaneval,
     humanevalplus,
     jamcqa_task,
