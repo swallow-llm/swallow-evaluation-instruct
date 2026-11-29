@@ -31,5 +31,4 @@ deactivate
 
 
 # 4. パスの追加
-echo 'export PATH="/.common_envs/bin:$PATH"' >> "$HOME/.bashrc"
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"

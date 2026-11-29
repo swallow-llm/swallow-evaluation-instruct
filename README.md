@@ -92,7 +92,6 @@ uv lock --upgrade-package vllm litellm transformers
 最後に `~/.bashrc` に必要なパスを追加して uv に関する初期設定は終了です．
 
 ```sh
-echo "export PATH=\"$(pwd)/.common_envs/bin:\$PATH\"" >> "$HOME/.bashrc"
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
 ```
 
