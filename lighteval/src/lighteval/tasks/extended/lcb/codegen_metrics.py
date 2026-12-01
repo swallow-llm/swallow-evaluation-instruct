@@ -43,7 +43,7 @@ import zlib
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from decimal import Decimal
 from enum import Enum
-from io import StringIO
+from io import BytesIO, StringIO, TextIOWrapper
 from types import ModuleType
 from typing import Callable, Optional
 
@@ -78,21 +78,30 @@ def timeout_handler(signum, frame):
     raise TimeoutException
 
 
+class _UnclosableBytesIO(BytesIO):
+    # sys.stdout.buffer.close() で閉じないようにするためのラッパークラス
+    def close(self):
+        pass
+
+
 # used to capture stdout as a list
 # from https://stackoverflow.com/a/16571630/6416660
 # alternative use redirect_stdout() from contextlib
 class Capturing(list):
     def __enter__(self):
         self._stdout = sys.stdout
-        sys.stdout = self._stringio = StringIO()
-        # Make closing the StringIO a no-op
-        self._stringio.close = lambda x: 1
+        # sys.stdout.buffer.write() 等にも対応するため bytes のバッファを持つストリームで取り込む
+        sys.stdout = self._stream = TextIOWrapper(_UnclosableBytesIO(), encoding="utf-8", newline="\n", write_through=True)
+        # Make closing the stream a no-op
+        self._stream.close = lambda *args: None
         return self
 
     def __exit__(self, *args):
-        self.append(self._stringio.getvalue())
-        del self._stringio  # free up some memory
+        # 先に sys.stdout を戻して flush させてから出力を読む
         sys.stdout = self._stdout
+        self._stream.flush()
+        self.append(self._stream.buffer.getvalue().decode("utf-8", errors="replace"))
+        del self._stream  # free up some memory
 
 
 def clean_if_name(code: str) -> str:
@@ -147,8 +156,16 @@ def call_method(method: Callable, inputs: list | str):
 
     inputs_line_iterator = iter(inputs.split("\n"))
 
-    @patch("builtins.open", mock_open(read_data=inputs))
-    @patch("sys.stdin", StringIO(inputs))
+    # sys.stdin.buffer.read() 等にも対応するため bytes 版の入力を持たせる
+    mock_stdin = StringIO(inputs)
+    mock_stdin.buffer = BytesIO(inputs.encode())
+    fake_open = mock_open(read_data=inputs)
+
+    @patch("builtins.open", fake_open)
+    # import_string の from builtins import * と生成コードの from sys import stdin, stdout がグローバルに束縛した本物を差し替える
+    # stdout は呼び出し元の Capturing が取り込み用に差し替えた sys.stdout を指す
+    @patch.dict(method.__globals__, {"open": fake_open, "stdin": mock_stdin, "stdout": sys.stdout})
+    @patch("sys.stdin", mock_stdin)
     @patch("sys.stdin.readline", lambda *args: next(inputs_line_iterator))
     @patch("sys.stdin.readlines", lambda *args: inputs.split("\n"))
     @patch("sys.stdin.read", lambda *args: inputs)

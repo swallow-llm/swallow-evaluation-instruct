@@ -866,10 +866,8 @@ class StringDistance:
 
 class JudgeLLM:
     available_models_openai = [
-        "gpt-3.5-turbo",
+        "gpt-3.5-turbo",  # deprecated by OpenAI, but kept: extended/mix_eval builds its judge with it at import time
         "gpt-4o",
-        "gpt-4-turbo",
-        "gpt-4",
         "gpt-4o-2024-08-06",
         "gpt-5.2-2025-12-11",
         "gpt-5.4-2026-03-05",

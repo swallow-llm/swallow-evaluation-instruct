@@ -269,67 +269,66 @@ class VLLMModel(LightevalModel):
             max_new_tokens = self._config.generation_parameters.max_new_tokens or request.generation_size
 
             turn_results: list[str] = []
-            turn_inputs: list[list[int]] = []  # 各ターンの入力 token ids
+            turn_inputs: list[list[list[int]]] = []  # 各ターンの入力 token ids（サンプルごと）
             turn_gen_ids: list[list[int]] = []  # 各ターンの生成 token ids
 
-            prev_generation = ""
+            prev_generations = [""]  # 前ターンの回答（サンプルごと）
             for i, multi_turn_context in enumerate(request.context):
-                multi_turn_context = (
-                    multi_turn_context if i == 0 else multi_turn_context.format(model_response=prev_generation)
-                )
-                tokenized = self.tokenizer(
-                    multi_turn_context,
-                    add_special_tokens=self.add_special_tokens,
-                )
-                inputs = tokenized["input_ids"]
-                inputs_list = [inputs]
-                context_size = len(inputs_list[0])
-
-                # left truncate the inputs to the maximum length
-                if max_new_tokens is not None:
-                    ctx_allowed = self.max_length - max_new_tokens
-                    if len(inputs_list[0]) > ctx_allowed and ctx_allowed != 0:
-                        logger.warning(
-                            f"{context_size=} which is greater than {ctx_allowed=}. Truncating context to {ctx_allowed} tokens."
-                        )
-                        context_size = ctx_allowed
-                        if context_size < 0:
-                            logger.critical(
-                                f"{context_size=} is less than 0, either reduce the max_new_tokens or increase model max length."
-                            )
-                            raise ValueError("Context size is less than 0.")
-                        inputs_list[0] = inputs_list[0][-context_size:]
-                else:
-                    if context_size > self.max_length:
-                        logger.warning(
-                            f"{context_size=} which is greater than {self.max_length=}. Truncating context to {self.max_length} tokens."
-                        )
-                        context_size = self.max_length
-                        inputs_list[0] = inputs_list[0][-context_size:]
-
                 preset_temperature = request.temperature
                 original_temperature = self._config.generation_parameters.temperature
                 if original_temperature is None and preset_temperature is not None:
                     self._config.generation_parameters.temperature = preset_temperature
 
-                if self._config.generation_parameters.temperature is not None and self._config.generation_parameters.temperature == 0 and request.num_samples > 1:
-                    vllm_output = self._generate(
+                # vLLM は temperature=0 で n>1 を受け付けないので，1 回だけ生成して複製する
+                greedy = self._config.generation_parameters.temperature == 0
+                num_distinct = 1 if greedy else request.num_samples
+                # 2ターン目以降は，各サンプルが自分の会話を続ける
+                contexts = (
+                    [multi_turn_context]
+                    if i == 0
+                    else [multi_turn_context.format(model_response=prev) for prev in prev_generations[:num_distinct]]
+                )
+                inputs_list = [
+                    self.tokenizer(context, add_special_tokens=self.add_special_tokens)["input_ids"]
+                    for context in contexts
+                ]
+                # left truncate the inputs to the maximum length
+                # input_limit == 0（max_new_tokens == max_length）のときは切り詰めずに渡し，出力の上限は vLLM のコンテキスト長に任せる
+                input_limit = self.max_length - (max_new_tokens or 0)
+                if input_limit < 0:
+                    raise ValueError(
+                        f"{max_new_tokens=} exceeds {self.max_length=}. Reduce max_new_tokens or increase model max length."
+                    )
+
+                for k, inputs_k in enumerate(inputs_list):
+                    context_size = len(inputs_k)
+                    if 0 < input_limit < context_size:
+                        logger.warning(
+                            f"Sample {k + 1}: truncating input from "
+                            f"{context_size} to {input_limit} tokens."
+                        )
+                        inputs_list[k] = inputs_k[-input_limit:]
+
+                if len(inputs_list) == 1:
+                    outputs = self._generate(
+                        inputs=inputs_list,
+                        max_new_tokens=max_new_tokens,
+                        stop_tokens=stop_tokens,
+                        returns_logits=False,
+                        num_samples=num_distinct,
+                    )
+                    vllm_outputs = list(outputs[0].outputs)
+                else:
+                    outputs = self._generate(
                         inputs=inputs_list,
                         max_new_tokens=max_new_tokens,
                         stop_tokens=stop_tokens,
                         returns_logits=False,
                         num_samples=1,
                     )
-                    vllm_outputs = [vllm_output[0].outputs[0]] * request.num_samples
-                else:
-                    vllm_outputs = self._generate(
-                        inputs=inputs_list,
-                        max_new_tokens=max_new_tokens,
-                        stop_tokens=stop_tokens,
-                        returns_logits=False,
-                        num_samples=request.num_samples,
-                    )
-                    vllm_outputs = [vllm_outputs[0].outputs[i] for i in range(request.num_samples)]
+                    vllm_outputs = [output.outputs[0] for output in outputs]
+                if greedy:
+                    vllm_outputs = vllm_outputs * request.num_samples
 
                 self._config.generation_parameters.temperature = original_temperature
 
@@ -364,10 +363,9 @@ class VLLMModel(LightevalModel):
                     gen_ids_list.append(gen_ids)
                     gen_reasoning_contents.append(reasoning_content)
 
-                # prev_generationは1つ目の回答を使う
-                prev_generation = gen_texts[0] if gen_texts else ""
+                prev_generations = gen_texts
                 turn_results.append(gen_texts)
-                turn_inputs.append(inputs[0])
+                turn_inputs.append(inputs_list)  # 切り詰め後の入力（サンプルごと）
                 turn_gen_ids.append(gen_ids_list)
 
             results.append(

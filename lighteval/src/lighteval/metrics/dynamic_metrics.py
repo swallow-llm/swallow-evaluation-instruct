@@ -47,10 +47,10 @@ from lighteval.metrics.utils.extractive_match_utils import (  # noqa: F401
     get_extraction_regexes,
 )
 from lighteval.metrics.utils.math_comparison import compare_gold_target
+from lighteval.metrics.utils.math_printing import safe_str
 from lighteval.metrics.utils.metric_utils import MetricCategory, MetricUseCase, SampleLevelMetric
 from lighteval.tasks.requests import Doc
 from lighteval.utils.language import Language
-from lighteval.utils.timeout import timeout
 
 
 logger = logging.getLogger(__name__)
@@ -231,17 +231,17 @@ def multilingual_extractive_match_metric(
 
     """
 
-    @timeout(2)
-    def add_to_specifics_with_timeout(
+    # safe_str applies a timeout to each conversion, so this must not be wrapped by @timeout
+    def add_to_specifics(
         formatted_doc: Doc, extracted_predictions: list[list[str]], extracted_golds: list[list[str]]
     ) -> None:
         if formatted_doc.specific is None:
             formatted_doc.specific = {}
 
         formatted_doc.specific["extracted_predictions"] = [
-            str(pred) for preds in extracted_predictions for pred in preds
+            safe_str(pred) for preds in extracted_predictions for pred in preds
         ]
-        formatted_doc.specific["extracted_golds"] = [str(gold) for golds in extracted_golds for gold in golds]
+        formatted_doc.specific["extracted_golds"] = [safe_str(gold) for golds in extracted_golds for gold in golds]
 
     def sample_level_fn(
         golds: list[str],
@@ -271,11 +271,7 @@ def multilingual_extractive_match_metric(
                 f"We did not manage to extract a prediction in the correct format. Gold: {golds}, Pred: {predictions}"
             )
 
-        # We have to use timeout because the sypmy to str conversion can be very slow
-        try:
-            add_to_specifics_with_timeout(formatted_doc, extracted_predictions, extracted_golds)
-        except Exception:  # noqa: E722
-            logger.warning("Timeout when adding extracted predictions and golds to specific")
+        add_to_specifics(formatted_doc, extracted_predictions, extracted_golds)
 
         score = aggregation_function(
             [
@@ -291,8 +287,8 @@ def multilingual_extractive_match_metric(
             ]
         )
 
-        flattened_extractions = [str(pred) for preds in extracted_predictions for pred in preds]
         if return_extracted_predictions:
+            flattened_extractions = [safe_str(pred) for preds in extracted_predictions for pred in preds]
             return score, flattened_extractions
         return score
 

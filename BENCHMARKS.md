@@ -233,7 +233,7 @@ MMLU-Pro [Wang et al. (2024)](https://openreview.net/forum?id=y10DM6R2r3) の低
 * タスク分類：常識推論
 * 出典：[Zellers et al. (2019)](https://aclanthology.org/P19-1472/)
 * lightevalタスクID：`swallow|hellaswag`
-* データセット：[Datasets](https://huggingface.co/docs/datasets/index) library `hellaswag`, [オリジナル](https://github.com/rowanz/hellaswag)
+* データセット：[Rowan/hellaswag](https://huggingface.co/datasets/Rowan/hellaswag)
 * ライセンス：MIT License
 * 設問数：10,042件
 * CoTプロンプト：あり
@@ -406,3 +406,19 @@ AIMEは主に米国高校生を対象とする試験で，代数・幾何・数�
 * 実装の出典：[lighteval v0.11.0](https://github.com/huggingface/lighteval/tree/v0.11.0) の標準実装をもとに，正誤判定関数のバグ修正（ `count_stopwords` の追加，`Pronoun{Length,Count}Checker` の修正）を行いました．  
   また，出力トークン数制限を解除しています．  
 * 注意：シングルターンの設問のみに対応しています．マルチターンの設問には対応しておりません．
+
+### IMO-AnswerBench
+国際数学オリンピック（IMO: International Mathematical Olympiad）の過去問から構成されるベンチマーク IMO-Bench のうち，短答形式の設問を抽出したものです．  
+代数・幾何・整数論・解析・組合せ論などから出題され，数値または数式を回答します．
+
+* タスク分類：数学
+* 出典：[Luong et al. (2025)](https://aclanthology.org/2025.emnlp-main.1794/)
+* lightevalタスクID：`swallow|imo_answerbench`
+* データセット：[tokyotech-llm/IMO-Bench](https://huggingface.co/datasets/tokyotech-llm/IMO-Bench) の `answerbench` サブセット．  
+  [オリジナルのデータセット](https://imobench.github.io/) に対して，自動採点の容易さのアノテーションおよび，正解の誤記を修正したもの．  
+* 設問数：369問．オリジナル400問のうち，自動採点が困難な31問を除外しています．
+* CoTプロンプト：なし
+* 評価尺度：正解率．
+* 派生版：
+    * `swallow|imo_answerbench_N{4,8,16,32,64,128}` を指定することで，Pass@KおよびMaj@Kを評価できます．この場合の推奨設定は temperature=0.6, top-p=0.95 です．  
+    * `swallow|imo_answerbench_full` を指定することで，オリジナル400問すべてを評価できます．自動採点が困難な設問の影響により過小評価になるリスクがあります．  

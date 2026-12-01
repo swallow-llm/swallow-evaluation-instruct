@@ -1231,7 +1231,13 @@ lst_dict_sampling_metric_tasks = [
         "func": micro_average,
         "metric_prefix": "extractive_match",
         "display_name": "aime_2024_2025_{metric}@{num_k}:{num_sample}",
-    }    
+    },
+    {
+        "task_id": "swallow|imo_answerbench_N{num_sample}|0",
+        "func": micro_average,
+        "metric_prefix": "extractive_match",
+        "display_name": "imo_answerbench_{metric}@{num_k}:{num_sample}",
+    }
 ]
 for config in lst_dict_sampling_metric_tasks:
     task_id = config["task_id"]
@@ -1359,6 +1365,13 @@ AGGREGATE_CONF += [
         'target': {
             'task_key': 'swallow|lcb:codegeneration_v6|0'
         }
+    },
+    # IMO AnswerBench
+    {
+        "display_name": "imo_answerbench",
+        "func": pick,
+        "func_args": {'metric_key': 'extractive_match'},
+        'target': {'task_key': 'swallow|imo_answerbench|0'}
     },
     # 新しいベンチマークはここに追加していってください
 ]

@@ -56,9 +56,11 @@ from lighteval.models.vllm.utils import run_reasoning_extraction
 logger = logging.getLogger(__name__)
 
 if is_litellm_available():
+    import httpx
     import litellm
     from litellm import encode
     from litellm.caching.caching import Cache
+    from litellm.llms.custom_httpx.http_handler import HTTPHandler
     from litellm.utils import ModelResponse
     from litellm import BadRequestError
     logger.info(f"LiteLLM default request timeout: {litellm.DEFAULT_REQUEST_TIMEOUT}")
@@ -150,6 +152,7 @@ class LiteLLMClient(LightevalModel):
         self.API_RETRY_SLEEP = 3
         self.API_RETRY_MULTIPLIER = 2
         self.CONCURENT_CALLS = int(os.getenv("LITELLM_CONCURRENT_CALLS", 20))  # 100 leads to hitting Anthropic rate limits
+        self.http_client = self._build_http_client()
 
         self._tokenizer = encode
         self.pairwise_tokenization = False
@@ -158,6 +161,30 @@ class LiteLLMClient(LightevalModel):
         
         if self.reasoning_parser is not None:
             logger.warning(f"In-house reasoning_parser={self.reasoning_parser} is set. Please make sure vLLM reasoning_parser is not set. Use a custom parser only for models not supported by the vLLM built-in parser.")
+
+    def _build_http_client(self) -> Optional["HTTPHandler"]:
+        """
+        セルフホストした vLLM (hosted_vllm) のときだけ、HTTP 接続プールを LITELLM_CONCURRENT_CALLS に合わせた
+        LiteLLM HTTPHandler を返す（litellm.completion(client=...) に渡す）。
+        LiteLLM が内部で作る httpx.Client は httpx 既定の max_connections=100 なので、
+        並列数を 100 より大きくしても vLLM に届く同時リクエストは 100 本で頭打ちになるため。
+        外部 API プロバイダ (openai, deepinfra, openrouter, ...) は None を返し、LiteLLM の既定クライアントに任せる
+        （同時接続数はプロバイダのレートリミット側で律速されるため）。
+        """
+        if self.provider != "hosted_vllm":
+            return None
+
+        max_connections = max(self.CONCURENT_CALLS, 100)  # 100 = httpx.DEFAULT_LIMITS.max_connections
+        client = httpx.Client(
+            limits=httpx.Limits(max_connections=max_connections, max_keepalive_connections=max_connections),
+            timeout=httpx.Timeout(litellm.DEFAULT_REQUEST_TIMEOUT, connect=5.0),
+            follow_redirects=True,
+        )
+        logger.info(
+            f"Self-hosted provider {self.provider}: HTTP connection pool max_connections={max_connections} "
+            f"(LITELLM_CONCURRENT_CALLS={self.CONCURENT_CALLS})"
+        )
+        return HTTPHandler(client=client)
 
     def _prepare_stop_sequence(self, stop_sequence):
         """Prepare and validate stop sequence."""
@@ -186,13 +213,14 @@ class LiteLLMClient(LightevalModel):
         if max_n is not None and max_n < num_samples:
             logger.warning(f"Number of parallel generations `n` will be set to 1, and the process will repeat {num_samples} times.")
             responses = []
-            for _ in range(num_samples):
+            for i in range(num_samples):
                 resp = self._call_litellm_completion(
                     prompt=prompt,
                     return_logits=return_logits,
                     max_new_tokens=max_new_tokens,
                     stop_sequence=stop_sequence,
-                    n=1
+                    n=1,
+                    seed_offset=i,
                 )
                 responses.append(resp)
             return merge_model_responses(responses)
@@ -205,9 +233,12 @@ class LiteLLMClient(LightevalModel):
                 n=num_samples
             )
 
-    def _call_litellm_completion(self, prompt, return_logits, max_new_tokens, stop_sequence, n):
+    def _call_litellm_completion(self, prompt, return_logits, max_new_tokens, stop_sequence, n, seed_offset=0):
         """
         litellm.completion 呼び出し・リトライ処理． self.__call_api() をリネームしただけ
+        seed_offset: max_n により n=1 の呼び出しを num_samples 回繰り返すときの i 番目の呼び出しの seed のずらし幅．
+          同じ seed のままだと vLLM などでは全サンプルが同一になるため，seed + i を送る（vLLM が n=N のときに
+          i 番目の子リクエストに使う seed + i と同じ規則）．
         """
         for attempt in range(self.API_MAX_RETRY):
             try:
@@ -223,14 +254,24 @@ class LiteLLMClient(LightevalModel):
                     "messages": prompt,
                     "logprobs": return_logits if self.provider == "openai" else None,
                     "base_url": self.base_url,
-                    "n": n,
                     "caching": False,
                     "api_key": self.api_key,
                 }
-                if self.provider == "openai" and ("o1" in self.model or "o3" in self.model or "o4" in self.model or "gpt-5" in self.model):
-                    logger.warning("O* models and gpt-5 do not support temperature, top_p, stop sequence. Disabling.")
+                # n=1 は API の既定値なので送らない（OpenAI GPT-6.2 などは n を一切受け付けない）
+                if n != 1:
+                    kwargs["n"] = n
+                if self.http_client is not None:
+                    kwargs["client"] = self.http_client
+                if self.provider == "openai" and ("o1" in self.model or "o3" in self.model or "o4" in self.model or "gpt-5" in self.model or "gpt-6" in self.model):
+                    logger.warning("O-series, gpt-5 and gpt-6 models do not support temperature, top_p, stop sequence. Disabling.")
+                    # 出力長の上限はこれらのモデルでも有効なので，ユーザー指定があれば渡す
+                    user_max = self.generation_parameters.to_litellm_dict().get("max_completion_tokens")
+                    if user_max is not None:
+                        kwargs["max_completion_tokens"] = user_max
                 else:
                     kwargs.update(self.generation_parameters.to_litellm_dict())
+                    if seed_offset and kwargs.get("seed") is not None:
+                        kwargs["seed"] = kwargs["seed"] + seed_offset
 
                 # 推論型・非推論型を問わず reasoning_effort の設定を許容する
                 if getattr(self.generation_parameters, "reasoning_effort", None) is not None:
@@ -378,6 +419,19 @@ class LiteLLMClient(LightevalModel):
 
         return dataset.get_original_order(results)
 
+    @staticmethod
+    def _fill_model_responses(context: list[dict], previous_turns_answers: list[str]) -> list[dict]:
+        """2ターン目以降の文脈の {model_response} を，前ターンまでの回答で前から順に置き換えたコピーを返す．"""
+        filled_context = []
+        k = 0
+        for message in context:
+            message = deepcopy(message)
+            if message["content"] == "{model_response}":
+                message["content"] = previous_turns_answers[k]
+                k += 1
+            filled_context.append(message)
+        return filled_context
+
     def greedy_until_multi_turn(
         self,
         requests: list[GreedyUntilMultiTurnRequest],
@@ -417,28 +471,34 @@ class LiteLLMClient(LightevalModel):
             num_samples = dataset[0].num_samples
             stop_sequence = requests[0].stop_sequence
             for idx in tqdm(range(len(contexts))):
-                turn_results = []
+                request = dataset[idx]  # the request of contexts[idx] (`requests` is in the original, unsorted order)
+                turn_results = []  # turn_results[turn][sample]
                 multi_turn_context_all = contexts[idx]
                 for turn in range(len(multi_turn_context_all)):
-                    tmp_turn = 0
-                    multi_turn_context = multi_turn_context_all[turn]
-                    for i in range(len(multi_turn_context)):
-                        if "model_response" in multi_turn_context[i]["content"]:
-                            multi_turn_context[i]["content"] = multi_turn_context[i]["content"].format(model_response=turn_results[tmp_turn][0])
-                            tmp_turn += 1
-                    preset_temperature = requests[idx].temperature
+                    preset_temperature = request.temperature
                     original_temperature = self.generation_parameters.temperature
                     if original_temperature is None and preset_temperature is not None:
                         self.generation_parameters.temperature = preset_temperature
 
-                    # temperature=0のときはN回生成するのは無駄なのでnum_samples=1でAPI呼び出し、gen_textをnum_samples個複製
-                    if self.generation_parameters.temperature is not None and self.generation_parameters.temperature == 0:
-                        multi_turn_response = self.__call_api(multi_turn_context, return_logits, max_new_tokens, 1, stop_sequence)
-                        gen_text = multi_turn_response.choices[0].message.content
-                        tmp_results = [gen_text] * num_samples
+                    # vLLM は temperature=0 で n>1 を受け付けないので，1 回だけ生成して複製する
+                    greedy = self.generation_parameters.temperature == 0
+                    num_distinct = 1 if greedy else num_samples
+                    if turn == 0:
+                        response = self.__call_api(multi_turn_context_all[0], return_logits, max_new_tokens, num_distinct, stop_sequence)
+                        texts = [choice.message.content for choice in response.choices]
                     else:
-                        multi_turn_response = self.__call_api(multi_turn_context, return_logits, max_new_tokens, num_samples, stop_sequence)
-                        tmp_results = [choice.message.content for choice in multi_turn_response.choices]
+                        # 2ターン目以降は，各サンプルが自分の会話を続ける
+                        # 前ターンまでのassistant responsesをモデルの応答で埋めてから次のターンの応答を生成させる
+                        contexts_per_sample = [
+                            self._fill_model_responses(multi_turn_context_all[turn], [answers[j] for answers in turn_results])
+                            for j in range(num_distinct)
+                        ]
+                        # このターンの temperature は全サンプルで共通なので，サンプルを並列に呼べる
+                        responses = self.__call_api_parallel(contexts_per_sample, return_logits, max_new_tokens, 1, stop_sequence)
+                        texts = [response.choices[0].message.content for response in responses]
+                    # 回答が None のときや，API が失敗して回答が足りないときは空文字にする
+                    texts = ["" if text is None else text for text in texts] + [""] * (num_distinct - len(texts))
+                    tmp_results = texts * num_samples if greedy else texts
 
                     self.generation_parameters.temperature = original_temperature
                     # max_gen_text_lengthで文字列をleft truncate（vllm_model.pyと同様の処理）

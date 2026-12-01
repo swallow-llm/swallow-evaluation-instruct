@@ -258,3 +258,17 @@ def extract_final_answer_from_reasoning(output: str) -> str:
     if "</think>" in output:
         output = output.split("</think>")[-1].strip()
     return output
+
+def wrap_gold(gold: str) -> str:
+    """
+    Wraps a gold answer with '$'. This is useful when the gold answers contain LaTeX expressions but are not wrapped with '$' in the references.
+    
+    Args:
+        golds: (str): A raw gold
+
+    Returns:
+        str: A wrapped gold
+    """
+    stripped_gold = gold.strip()
+    wrapped_gold = stripped_gold if stripped_gold.startswith("$") and stripped_gold.endswith("$") else f"${stripped_gold}$"
+    return wrapped_gold

@@ -1,5 +1,10 @@
+import logging
+
 from lighteval.metrics.metrics import Metrics
 from lighteval.tasks.lighteval_task import Doc, LightevalTaskConfig
+
+
+logger = logging.getLogger(__name__)
 
 
 # Query template
@@ -33,8 +38,32 @@ def swallow_humaneval_prompt_fn(line, task_name: str = "humaneval") -> Doc:
         },
     )
 
+# [HumanEval+](https://huggingface.co/datasets/evalplus/humanevalplus) の単体テストを修正する．
+# 32問目の単体テスト `_poly(*candidate(*inp), inp)` は引数が逆なので入れ替える．また絶対誤差をテストするので abs() をつける．
+HUMANEVALPLUS_TEST_FIXES = {
+    "HumanEval/32": (
+        "assert _poly(*candidate(*inp), inp) <= 0.0001",
+        "assert abs(_poly(*inp, candidate(*inp))) <= 0.0001",
+    ),
+}
+
+
+def fix_humanevalplus_test(task_id: str, test: str) -> str:
+    if task_id not in HUMANEVALPLUS_TEST_FIXES:
+        return test
+    wrong, fixed = HUMANEVALPLUS_TEST_FIXES[task_id]
+    if wrong not in test:
+        logger.warning(
+            f"{task_id}: the test fix was not applied (target not found; the dataset may have been fixed). "
+            "Please check the test and remove the entry from HUMANEVALPLUS_TEST_FIXES if it is no longer needed."
+        )
+        return test
+    return test.replace(wrong, fixed)
+
+
 def swallow_humanevalplus_prompt_fn(line, task_name: str = "humaneval") -> Doc:
     doc = swallow_humaneval_prompt_fn(line=line, task_name=task_name)
+    doc.specific["check_fn"] = fix_humanevalplus_test(line["task_id"], doc.specific["check_fn"])
     # HumanEval+はHumanEvalの約100倍のunittestがあるので，default timeout (=6 sec.)の20倍 = 120 sec.にする．
     # 600 sec. にすると時間がかかりすぎる
     doc.specific["timeout"] = 120

@@ -256,7 +256,6 @@ class JudgeLM:
                         "messages": prompt,
                         "response_format": {"type": "text"},
                         "max_tokens": 512,
-                        "n": 1,
                         "caching": True,
                     }
                     response = litellm.completion(**kwargs)
@@ -309,7 +308,6 @@ class JudgeLM:
             "response_format": self.response_format,
             "max_completion_tokens": max_completion_tokens,
             "temperature": temperature,
-            "n": 1,
         }
         if self.reasoning_effort is not None:
             request_kwargs["reasoning_effort"] = self.reasoning_effort

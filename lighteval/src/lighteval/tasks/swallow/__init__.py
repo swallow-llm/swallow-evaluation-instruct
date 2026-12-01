@@ -34,6 +34,7 @@ from .jgpqa import lst_jgpqa_tasks, lst_jgpqa_passk_majk
 from .jamcqa import jamcqa_task, jamcqa_cot_task
 from .ifbench import ifbench
 from .polymath_japanese import lst_polymath_japanese_tasks, lst_polymath_japanese_passk_majk
+from .imo_answerbench import imo_answerbench_swallow, imo_answerbench_full, lst_imo_answerbench_swallow_passk_majk
 
 TASKS_TABLE = [
     math_100_japanese,
@@ -59,6 +60,8 @@ TASKS_TABLE = [
     jamcqa_task,
     jamcqa_cot_task,
     ifbench,
+    imo_answerbench_swallow,
+    imo_answerbench_full,
 ]
 TASKS_TABLE.extend(JMMLU_SUBSET_TASKS)
 TASKS_TABLE.extend(mmlu_prox_japanese_tasks)
@@ -77,3 +80,4 @@ TASKS_TABLE.extend(lst_gpqa_ja_instruct_passk_majk)
 TASKS_TABLE.extend(lst_math_100_japanese_passk_majk)
 TASKS_TABLE.extend(lst_jgpqa_passk_majk)
 TASKS_TABLE.extend(lst_polymath_japanese_passk_majk)
+TASKS_TABLE.extend(lst_imo_answerbench_swallow_passk_majk)

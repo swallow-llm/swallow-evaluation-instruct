@@ -1,6 +1,7 @@
 import ast
 from functools import partial
 import json
+import logging
 from typing import Any, List, Tuple
 
 import numpy as np
@@ -12,6 +13,9 @@ from lighteval.tasks.extended.lcb.codegen_metrics import (
     extract_last_code_block,
 )
 from lighteval.tasks.lighteval_task import Doc, LightevalTaskConfig
+
+
+logger = logging.getLogger(__name__)
 
 
 # Query template
@@ -26,9 +30,31 @@ SWALLOW_JHUMANEVAL_QUERY_TEMPLATE = """
 """.lstrip()    # 末尾の2重改行は残す（distill-llamaで性能の著しい劣化を確認したため）
 
 
+# [JHumanEval](https://huggingface.co/datasets/kogi-jwu/jhumaneval) の設問誤りを修正する．
+# 64問目: `FIX = """\nAdd more test cases.\n"""def vowels_count(s):` とあるとおり，defの前の改行がないので構文エラーになる．
+# FIX は元の HumanEval/64 から残っている作問者のメモで設問とは無関係なので，取り除いて def から始める．
+# データセット側で修正された場合は置換対象が見つからないので何もせず，warning を出す．
+JHUMANEVAL_PROMPT_FIXES = {
+    "JHumanEval/64": ('\nFIX = """\nAdd more test cases.\n"""def vowels_count(s):', "def vowels_count(s):"),
+}
+
+
+def fix_jhumaneval_prompt(task_id: str, prompt: str) -> str:
+    if task_id not in JHUMANEVAL_PROMPT_FIXES:
+        return prompt
+    wrong, fixed = JHUMANEVAL_PROMPT_FIXES[task_id]
+    if wrong not in prompt:
+        logger.warning(
+            f"{task_id}: the starter code fix was not applied (target not found; the dataset may have been fixed). "
+            "Please check the prompt and remove the entry from JHUMANEVAL_PROMPT_FIXES if it is no longer needed."
+        )
+        return prompt
+    return prompt.replace(wrong, fixed)
+
+
 def swallow_jhumaneval_prompt_fn(line, task_name: str = "swallow_jhumaneval") -> Doc:
     # 1. get the prompt from the line
-    query = SWALLOW_JHUMANEVAL_QUERY_TEMPLATE.format(code_snipet=line['prompt'])
+    query = SWALLOW_JHUMANEVAL_QUERY_TEMPLATE.format(code_snipet=fix_jhumaneval_prompt(line['task_id'], line['prompt']))
 
     # 2. return the doc with the same format as lcb
     return Doc(

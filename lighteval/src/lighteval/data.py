@@ -294,7 +294,10 @@ class GenerativeTaskDataset(DynamicBatchDataset):
         # The generative task has no limit except the model context
         if gen_length is None:
             gen_length = 0
+        # num_samples をキーに含め，split 内の N を一意にする（上流 huggingface/lighteval と同じ）．
+        # 各 backend は split の先頭の num_samples を split 全体に使うため，N の異なるタスクを同時に指定すると N が混在していた．
         return (
+            request.num_samples,
             request.do_sample,
             request.use_logits,
             tuple(request.stop_sequence),

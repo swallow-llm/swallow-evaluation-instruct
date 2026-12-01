@@ -9,8 +9,7 @@ dependencies = []
 
 [project.optional-dependencies]
 auto_detector = [
-  # "transformers>=5.3.0",
-  "transformers>=5.5.0",
+  "transformers>=5.10.1",
   "sentencepiece",
   "protobuf",
 ]
@@ -21,16 +20,31 @@ aggregate_results = [
 
 lighteval = [
     "lighteval[math,extended_tasks,litellm,vllm]",
-    # "transformers>=4.51.0", # Set the floor to allow evaluation of the latest models
-    "transformers>=5.5.0",
-    "openai>=1.40.0", # Set the floor to avoid using deprecated names.
+    "transformers>=5.10.1",  # Set the floor to allow evaluation of the latest models
+    "openai>=1.40.0,<3", # Set the floor to avoid using deprecated names, and the ceiling because litellm does not support openai 3.x
     "datasets>=3.6.0,<4.0.0", # Set the floor to prevent uv from downgrading to v2, and the ceiling to avoid breaking changes
-    "litellm>=1.75.8", # Set the ceiling to support gpt-oss
+    "litellm>=1.105.7", # Set the floor to support GPT-6 series
+    "torch", # Listed explicitly so that the per-extra index in [tool.uv.sources] applies
+    "torchvision",
+    "torchaudio",
 ]
 
 vllm = [
-  # "vllm==0.18.0", # Set the ceiling to support gpt-oss
-  "vllm==0.19.1",
+  "vllm==0.31.0", # Set the floor to allow usage of the latest models
+  "transformers>=5.10.1",
+  # Pre-built FlashInfer kernels (pinned by vllm's requirements/cuda.txt) so that vllm does not JIT-compile with nvcc at runtime
+  "flashinfer-cubin==0.7.0.post1",
+  "flashinfer-jit-cache==0.7.0.post1",
+  # Per-arch providers required by flashinfer-jit-cache; listed here because uv only applies per-extra index sources to direct dependencies
+  "flashinfer-jit-cache-sm80==0.7.0.post1",
+  "flashinfer-jit-cache-sm89==0.7.0.post1",
+  "flashinfer-jit-cache-sm90a==0.7.0.post1",
+  "flashinfer-jit-cache-sm100a==0.7.0.post1",
+  "flashinfer-jit-cache-sm103a==0.7.0.post1",
+  "flashinfer-jit-cache-sm120f==0.7.0.post1",
+  "torch", # Listed explicitly so that the per-extra index in [tool.uv.sources] applies
+  "torchvision",
+  "torchaudio",
 ]
 
 
@@ -39,8 +53,30 @@ allow-direct-references = true
 
 
 [tool.uv.sources]
-torch = { index = "pytorch-cu128" }
-torchvision = { index = "pytorch-cu128" }
+# vllm>=0.27 requires torch 2.13, which has no cu128 wheel, so the vllm env uses cu129; the lighteval env stays on cu128.
+torch = [
+  { index = "pytorch-cu129", extra = "vllm" },
+  { index = "pytorch-cu128", extra = "lighteval" },
+]
+torchvision = [
+  { index = "pytorch-cu129", extra = "vllm" },
+  { index = "pytorch-cu128", extra = "lighteval" },
+]
+torchaudio = [
+  { index = "pytorch-cu129", extra = "vllm" },
+  { index = "pytorch-cu128", extra = "lighteval" },
+]
+# The default vllm wheel on PyPI is built for CUDA 13; use the CUDA 12.9 build to stay on CUDA 12.x.
+vllm = { index = "vllm-cu129", extra = "vllm" }
+# flashinfer-cubin>=0.7 and the jit-cache packages are only published on flashinfer.ai.
+flashinfer-cubin = { index = "flashinfer", extra = "vllm" }
+flashinfer-jit-cache = { index = "flashinfer-cu129", extra = "vllm" }
+flashinfer-jit-cache-sm80 = { index = "flashinfer-cu129", extra = "vllm" }
+flashinfer-jit-cache-sm89 = { index = "flashinfer-cu129", extra = "vllm" }
+flashinfer-jit-cache-sm90a = { index = "flashinfer-cu129", extra = "vllm" }
+flashinfer-jit-cache-sm100a = { index = "flashinfer-cu129", extra = "vllm" }
+flashinfer-jit-cache-sm103a = { index = "flashinfer-cu129", extra = "vllm" }
+flashinfer-jit-cache-sm120f = { index = "flashinfer-cu129", extra = "vllm" }
 
 lighteval = { path = "./lighteval", editable = true }
 
@@ -49,8 +85,30 @@ lighteval = { path = "./lighteval", editable = true }
 name = "pytorch-cu128"
 url = "https://download.pytorch.org/whl/cu128"
 
+[[tool.uv.index]]
+name = "pytorch-cu129"
+url = "https://download.pytorch.org/whl/cu129"
+explicit = true
+
+[[tool.uv.index]]
+name = "vllm-cu129"
+url = "https://wheels.vllm.ai/0.31.0/cu129"
+explicit = true
+
+[[tool.uv.index]]
+name = "flashinfer"
+url = "https://flashinfer.ai/whl"
+explicit = true
+
+[[tool.uv.index]]
+name = "flashinfer-cu129"
+url = "https://flashinfer.ai/whl/cu129"
+explicit = true
+
 
 [tool.uv]
+# The FlashInfer jit-cache providers only ship Linux wheels, so restrict resolution to the platform we evaluate on.
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
 conflicts = [
   [
     { extra = "auto_detector" },

@@ -1,0 +1,29 @@
+{#-
+  gpt-oss 系モデルの推論 (harmony format の analysis チャンネル) を強制的に省略させる chat template. 
+  プロンプト末尾を `<|start|>assistant<|channel|>final<|message|>` にすることで，いきなり final チャンネルを出力させる仕組み．
+
+  vLLM は gpt-oss 系モデルだと認識すると強制的に Harmony レンダラーを適用するため --hf-overrides 引数で gpt-oss 系ではないと嘘をついたうえで，この chat template を適用する必要がある．具体例は以下の通り．
+    vllm serve <model> \
+    --chat-template resources/chat_template_gpt_oss_no_reasoning.jinja \
+        --hf-overrides '{"model_type": "gpt_oss_no_harmony"}'
+
+  ツール使用には対応していないことに注意．gpt-oss のツール呼び出しは commentary チャンネルで行われるため，final チャンネルを強制する本テンプレートとは両立しない．tools や tool ロールのメッセージが渡された場合はエラーにする．
+-#}
+{%- if tools -%}
+    {{- raise_exception("chat_template_gpt_oss_no_reasoning.jinja does not support tools.") -}}
+{%- endif -%}
+{{- "<|start|>system<|message|>You are ChatGPT, a large language model trained by OpenAI.\nKnowledge cutoff: 2024-06\nCurrent date: " + strftime_now("%Y-%m-%d") + "\n\nReasoning: low\n\n# Valid channels: analysis, commentary, final. Channel must be included for every message.<|end|>" -}}
+{%- for message in messages -%}
+    {%- if message.role in ["system", "developer"] -%}
+        {{- "<|start|>developer<|message|># Instructions\n\n" + message.content + "<|end|>" -}}
+    {%- elif message.role == "user" -%}
+        {{- "<|start|>user<|message|>" + message.content + "<|end|>" -}}
+    {%- elif message.role == "assistant" -%}
+        {{- "<|start|>assistant<|channel|>final<|message|>" + message.content + "<|end|>" -}}
+    {%- else -%}
+        {{- raise_exception("chat_template_gpt_oss_no_reasoning.jinja does not support role: " + message.role) -}}
+    {%- endif -%}
+{%- endfor -%}
+{%- if add_generation_prompt -%}
+    {{- "<|start|>assistant<|channel|>final<|message|>" -}}
+{%- endif -%}

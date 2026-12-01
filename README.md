@@ -2,7 +2,7 @@
 完成したらREADMEにマージします．
 -->
 
-# 大規模言語モデル評価フレームワーク swallow-evaluation-instruct Ver. 202604
+# 大規模言語モデル評価フレームワーク swallow-evaluation-instruct Ver. 202611
 
 このリポジトリでは，推論型モデルのような事後学習済みモデルの評価を想定して[Swallowプロジェクト](https://swallow-llm.github.io/)にて開発した包括的評価フレームワーク swallow-evaluation-instruct（以下，"本フレームワーク"）を配布しています．  
 
@@ -143,7 +143,7 @@ OpenAI互換の推論APIを提供するDeepInfraやGoogle AI Studioなどのプ�
 （例: `SystemError: PY_SSIZE_T_CLEAN macro must be defined for '#' formats`）は、
 次のコマンドを実行してください。
 
-```rm -rf ~/.triton ~/.cache/torch/inductor ~/.cache/torch/extension_cache```
+```rm -rf ~/.triton ~/.cache/torch/inductor ~/.cache/torch/extension_cache ~/.cache/flashinfer```
 
 **推論型モデルの評価実行例**
 
@@ -309,7 +309,7 @@ lighteval endpoint litellm \
 主な環境変数は以下のとおりです．  
 
 * `OPENAI_API_KEY`：MT-Bench(日英) で LLM-as-a-judge として OpenAI のモデルを呼び出すために使用します．  
-* `LITELLM_CONCURRENT_CALLS`：LiteLLMが推論APIを呼ぶときの最大並列数．大きくすると処理速度は向上するかもしれませんが，推論APIの挙動が不安定になることもあります．  
+* `LITELLM_CONCURRENT_CALLS`：LiteLLMが推論APIを呼ぶときの最大並列数．大きくすると処理速度は向上するかもしれませんが，推論APIの挙動が不安定になることもあります．セルフホストした vLLM（`hosted_vllm`）に対しては，HTTP 接続プールの上限もこの値に合わせて広げます（それ以外のプロバイダは LiteLLM 既定の 100 本のままです）．  
 
 ### lighteval 実行時引数
 
@@ -342,9 +342,11 @@ lightevalの実行時引数 `lighteval endpoint litellm {MODEL_ARGS} {TASK_ID} [
 * `temperature`：サンプリングの温度．
 * `top_p`：核サンプリング（[Holtzman et al. (2020)](https://openreview.net/forum?id=rygGQyrFvH)）のパラメータ．
 * `max_new_tokens`：出力トークン数の最大値．
-* `reasoning_effort`（独自）：推論の深さ（例："medium"）．LiteLLMが対応しているOpenAI o系列などの推論型モデルで利用できます（参考：[Reasoning models](https://platform.openai.com/docs/guides/reasoning)）
+* `reasoning_effort`（独自）：推論の深さ（例："medium"）．LiteLLMが対応している推論型モデルで利用できます．
 * `max_n`（独自）：推論APIの1回の呼び出しにおいて生成させる応答数の最大値（いわゆる"n"の上限値）．OpenAIのように応答数を制限しているプロバイダは1を指定してください（参考：[Tips](./TIPS.md)）．
 * `chat_template_kwargs`（独自）：チャットテンプレートのパラメータ．Qwen3系列モデルの `enable_thinking` のようなパラメータを指定する場合に使います．例： `chat_template_kwargs:{enable_thinking:false}`
+
+プロバイダーが対応していないパラメータは破棄されます（例：GPT-6 の推論onで temperature を指定）．詳細は LiteLLM の仕様を参照してください．参考：[Drop Unsupported Params](https://docs.litellm.ai/docs/completion/drop_params)
 
 ### vLLM serve 実行時引数
 `vllm serve` コマンドの主な実行時引数は以下の通りです．
@@ -353,7 +355,8 @@ lightevalの実行時引数 `lighteval endpoint litellm {MODEL_ARGS} {TASK_ID} [
 * `--reasoning-parser`：推論型モデルの出力を推論過程および最終出力に分離するparserの名前．**推論型モデルの場合は必ず指定してください．** 選択肢は公式ドキュメントを参照ください（[Reasoning Outputs](https://docs.vllm.ai/en/stable/features/reasoning_outputs.html)）．
 * `--port`：セルフホストするためのポート番号．衝突すると serve に失敗します．
 * `--hf-token`：HuggingFaceのトークン．モデルをロードするときに使用されます．
-* `--tensor-parallel-size`：GPUの並列数．注意機構のヘッド数に対して約数でなければなりません．
+* `--tensor-parallel-size`：テンソル並列数（1 つのモデルを何枚の GPU に分割するか）．注意機構のヘッド数に対して約数でなければなりません．
+* `--data-parallel-size`：データ並列数（モデルの複製を何個動かすか）．`テンソル並列数 × データ並列数 = GPU 枚数` です．重みが少ない GPU 枚数に載るモデル（例：MoE）では，テンソル並列数を減らしてデータ並列にするとスループットが上がります．本フレームワークでは `scripts/qsub/qsub_all.sh` の `DATA_PARALLEL_SIZE`（既定 1）で指定し，テンソル並列数は `ノードの GPU 枚数 / DATA_PARALLEL_SIZE` に自動で決まります．
 * `--max-model-len`：モデルの最大コンテキスト長（入力と出力の和）．
 
 その他の実行時引数については公式のドキュメント：[vLLM CLI Guide](https://github.com/vllm-project/vllm/blob/main/docs/cli/README.md)をご参照ください．
@@ -385,12 +388,12 @@ lightevalの実行時引数 `lighteval endpoint litellm {MODEL_ARGS} {TASK_ID} [
 本フレームワークを引用くださる場合は以下の書誌情報をお使いください．
 
 ```
-@misc{swallow-evaluation-instruct-v202604,
-  author       = {{Swallow LLM Team} and Mizuki, Sakae and Saito, Koshiro and Oi, Masanari and Ichinose, Tatsuya and Matsushita, Naoya and Miyamoto, Sora and Nguyen, Tien Dung and Moon, Sangwhan},
+@misc{swallow-evaluation-instruct-v202611,
+  author       = {{Swallow LLM Team} and Mizuki, Sakae and Saito, Koshiro and Oi, Masanari and Ichinose, Tatsuya and Matsushita, Naoya and Miyamoto, Sora and Nguyen, Tien Dung and Moon, Sangwhan and Hiratsuka, Takaya and Kumdee, Thanasan},
   title    = {大規模言語モデル評価フレームワーク swallow-evaluation-instruct},
   url = {https://github.com/swallow-llm/swallow-evaluation-instruct},
   howpublished = {\url{https://github.com/swallow-llm/swallow-evaluation-instruct}},
   year     = {2026},
-  version  = {v202604}
+  version  = {v202611}
 }
 ```

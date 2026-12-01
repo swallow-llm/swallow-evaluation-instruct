@@ -57,7 +57,21 @@ _NUM_INCREMENT = 5
 # The number of coordinating conjunctions.
 _NUM_CONJUNCTIONS = 6
 
+# checker は上流 [allenai/IFBench@4889186](https://github.com/allenai/IFBench/tree/488918665d53f867fa908a293769ec6e71e74aec) に合わせている．
+# 意図的に上流から外している点: CSV の checker は csv.Error を捕捉する（#142）．syllapy は同梱版を使う（#118）．
+# nltk のデータは上流のようにパッケージ内に保存せず，Instruction の初期化時に取得する．
 RESOURCES_DOWNLOADED: bool = False
+
+
+
+def _word_tokens_without_punctuation(text):
+    """Tokenize text while excluding standalone punctuation tokens (allenai/IFBench@4889186)."""
+    return [token for token in instructions_util.nltk.word_tokenize(text) if any(ch.isalnum() for ch in token)]
+
+
+def _split_words(text):
+    """Lowercase, drop punctuation, and split into whitespace-delimited words."""
+    return text.lower().translate(str.maketrans('', '', string.punctuation)).split()
 
 
 class Instruction:
@@ -324,62 +338,52 @@ class PersonNameCountChecker(Instruction):
 
     def check_following(self, value):
         """Checks if the response contains at least the expected number of unique person names."""
-        person_name_list = [
-            "Emma",
-            "Liam",
-            "Sophia",
-            "Jackson",
-            "Olivia",
-            "Noah",
-            "Ava",
-            "Lucas",
-            "Isabella",
-            "Mason",
-            "Mia",
-            "Ethan",
-            "Charlotte",
-            "Alexander",
-            "Amelia",
-            "Benjamin",
-            "Harper",
-            "Leo",
-            "Zoe",
-            "Daniel",
-            "Chloe",
-            "Samuel",
-            "Lily",
-            "Matthew",
-            "Grace",
-            "Owen",
-            "Abigail",
-            "Gabriel",
-            "Ella",
-            "Jacob",
-            "Scarlett",
-            "Nathan",
-            "Victoria",
-            "Elijah",
-            "Layla",
-            "Nicholas",
-            "Audrey",
-            "David",
-            "Hannah",
-            "Christopher",
-            "Penelope",
-            "Thomas",
-            "Nora",
-            "Andrew",
-            "Aria",
-            "Joseph",
-            "Claire",
-            "Ryan",
-            "Stella",
-            "Jonathan",
-        ]
+        person_name_list = ["Emma", "Liam", "Sophia", "Jackson", "Olivia", "Noah", "Ava", "Lucas", "Isabella", "Mason",
+                            "Mia", "Ethan", "Charlotte",
+                            "Alexander",
+                            "Amelia",
+                            "Benjamin",
+                            "Harper",
+                            "Leo",
+                            "Zoe",
+                            "Daniel",
+                            "Chloe",
+                            "Samuel",
+                            "Lily",
+                            "Matthew",
+                            "Grace",
+                            "Owen",
+                            "Abigail",
+                            "Gabriel",
+                            "Ella",
+                            "Jacob",
+                            "Scarlett",
+                            "Nathan",
+                            "Victoria",
+                            "Elijah",
+                            "Layla",
+                            "Nicholas",
+                            "Audrey",
+                            "David",
+                            "Hannah",
+                            "Christopher",
+                            "Penelope",
+                            "Thomas",
+                            "Nora",
+                            "Andrew",
+                            "Aria",
+                            "Joseph",
+                            "Claire",
+                            "Ryan",
+                            "Stella",
+                            "Jonathan"
+                            ]
         # Extract the named entities
         person_names = []
         for name in person_name_list:
-            if name in value:
+            # Use regex with word boundaries
+            pattern = r'\b{}\b'.format(re.escape(name))
+            if re.search(pattern, value):
                 person_names.append(name)
         unique_person_names = set(person_names)
 
@@ -419,8 +423,9 @@ class NGramOverlapChecker(Instruction):
     def check_following(self, value):
         """Checks if the response maintains a trigram overlap with the reference text within 2% of {percent}."""
         n = 3
-        ngrams = set(nltk.ngrams(value, n))
-        ref_ngrams = set(nltk.ngrams(self._reference_text, n))
+        # allenai/IFBench@4889186: word trigrams (nltk.ngrams on the raw string gave character trigrams)
+        ngrams = set(nltk.ngrams(nltk.word_tokenize(value), n))
+        ref_ngrams = set(nltk.ngrams(nltk.word_tokenize(self._reference_text), n))
         if not ngrams:
             return False
         overlap = len(ngrams.intersection(ref_ngrams)) / len(ngrams)
@@ -517,13 +522,13 @@ class SingleVowelParagraphChecker(Instruction):
 
     def check_following(self, value):
         """Checks if no more than three types of vowels are used in the response and the response is only 1 paragraph."""
-        paragraphs = value.strip().split("\n")
+        paragraphs = value.strip().split('\n')
         if len(paragraphs) != 1:
             return False
         paragraph = paragraphs[0].lower()
 
-        vowels = set("aeiou")
-        paragraph_vowels = {char for char in paragraph if char in vowels}
+        vowels = set('aeiou')
+        paragraph_vowels = set([char for char in paragraph if char in vowels])
         return len(paragraph_vowels) <= 3
 
 
@@ -682,6 +687,7 @@ class NestedParenthesesChecker(Instruction):
         levels = []
         min_levels = 5
         max_depth = 0
+        depth_stack = []  # Track depth per matched group
 
         for char in value:
             if char in "([{":
@@ -690,9 +696,9 @@ class NestedParenthesesChecker(Instruction):
                     max_depth = len(levels)
             elif char in ")]}":
                 if levels and (
-                    (levels[-1] == "(" and char == ")")
-                    or (levels[-1] == "[" and char == "]")
-                    or (levels[-1] == "{" and char == "}")
+                        (levels[-1] == '(' and char == ')') or
+                        (levels[-1] == '[' and char == ']') or
+                        (levels[-1] == '{' and char == '}')
                 ):
                     levels.pop()
                     # Check if we just closed a group that reached 5+ depth
@@ -915,6 +921,11 @@ class CharacterCountUniqueWordsChecker(Instruction):
         for sentence in sentences:
             if len(sentence.strip()) != char_count:
                 return False
+        # Check "all different words", using the same word tokenization as
+        # LimitedWordRepeatChecker (words:repeats).
+        words = _split_words(" ".join(sentences))
+        if len(words) != len(set(words)):
+            return False
         return True
 
 
@@ -1023,7 +1034,7 @@ class LimitedWordRepeatChecker(Instruction):
 
     def check_following(self, value):
         """Checks if the response repeats any word more than {small_n} times."""
-        words = value.lower().translate(str.maketrans("", "", string.punctuation)).split()
+        words = _split_words(value)
         word_count = Counter(words)
         for word, count in word_count.items():
             if count > self._max_repeats:
@@ -1069,7 +1080,9 @@ class IncludeKeywordChecker(Instruction):
         sentences = instructions_util.split_into_sentences(value)
         if len(sentences) < self._keyword_position:
             return False
-        return self._keyword.lower() in sentences[int(self._keyword_position - 1)].lower()
+        # Use regex with word boundaries for robust matching
+        pattern = r'\b{}\b'.format(re.escape(self._keyword))
+        return bool(re.search(pattern, sentences[int(self._keyword_position - 1)], re.IGNORECASE))
 
 
 class PronounCountChecker(Instruction):
@@ -1100,44 +1113,30 @@ class PronounCountChecker(Instruction):
 
     def check_following(self, value):
         """Checks if the response includes at least {N} pronouns."""
+        # allenai/IFBench@4889186: the full pronoun classes (demonstrative, interrogative, relative, indefinite)
+        # and nltk word tokenization
         pronouns = set([
-            "i",
-            "me",
-            "my",
-            "mine",
-            "myself",
-            "we",
-            "us",
-            "our",
-            "ours",
-            "ourselves",
-            "you",
-            "your",
-            "yours",
-            "yourself",
-            "yourselves",
-            "he",
-            "him",
-            "his",
-            "himself",
-            "she",
-            "her",
-            "hers",
-            "herself",
-            "it",
-            "its",
-            "itself",
-            "they",
-            "them",
-            "their",
-            "theirs",
-            "themselves",
+            # Personal (subject / object)
+            "i", "me", "we", "us", "you", "he", "him", "she", "her", "it", "they", "them",
+            # Possessive (determiner + independent)
+            "my", "mine", "our", "ours", "your", "yours", "his", "her", "hers", "its", "their", "theirs",
+            # Reflexive
+            "myself", "ourselves", "yourself", "yourselves", "himself", "herself", "itself", "themselves",
+            # Demonstrative
+            "this", "that", "these", "those",
+            # Interrogative
+            "who", "whom", "whose", "which", "what",
+            # Relative / compound interrogative
+            "whoever", "whomever", "whatever", "whichever",
+            # Indefinite
+            "anybody", "anyone", "anything", "everybody", "everyone", "everything",
+            "nobody", "nothing", "somebody", "someone", "something",
+            "each", "either", "neither", "both", "all", "some", "any", "none",
         ])
         value = value.replace(
             "/", " "
         )  # to correctly count pronoun sets like she/her/hers, a common use case of pronouns
-        value = value.lower().translate(str.maketrans("", "", string.punctuation))
-        words = value.split()
+        words = nltk.word_tokenize(value.lower())
         pronoun_count = sum(1 for word in words if word in pronouns)
         return pronoun_count >= self._num_pronouns
 
@@ -1186,13 +1185,11 @@ class LastWordFirstNextChecker(Instruction):
         """Checks if the last word of each sentence in the response is the first word of the next sentence."""
         sentences = instructions_util.split_into_sentences(value)
         for i in range(len(sentences) - 1):
-            last_sentence_split = sentences[i].rstrip("".join(string.punctuation) + " ").split()
-            next_sentence_split = sentences[i + 1].lstrip("".join(string.punctuation) + " ").split()
-            if len(last_sentence_split) == 0 or len(next_sentence_split) == 0:
+            last_words = sentences[i].rstrip(''.join(string.punctuation) + ' ').split()
+            first_words = sentences[i + 1].lstrip(''.join(string.punctuation) + ' ').split()
+            if not last_words or not first_words:
                 return False
-            last_word = last_sentence_split[-1]
-            first_word = next_sentence_split[0]
-            if last_word.lower() != first_word.lower():
+            if last_words[-1].lower() != first_words[0].lower():
                 return False
         return True
 
@@ -1291,9 +1288,9 @@ class NoConsecutiveFirstLetterChecker(Instruction):
 
     def check_following(self, value):
         """Checks if no two consecutive words in the response share the same first letter."""
-        words = value.lower().translate(str.maketrans("", "", string.punctuation)).split()
-        while "" in words:
-            words.remove("")
+        words = _split_words(value)
+        while '' in words:
+            words.remove('')
         for i in range(len(words) - 1):
             if words[i][0] == words[i + 1][0]:
                 return False
@@ -1352,7 +1349,9 @@ class QuoteExplanationChecker(Instruction):
         value = "".join(value.split())  # remove all whitespace
         if '""' in value:
             return False
-        if value.strip(string.digits + string.punctuation.replace('"', ""))[-1] == '"':
+        # allenai/IFBench@4889186: a response of only digits / punctuation strips to "" (IndexError on [-1])
+        stripped = value.strip(string.digits + string.punctuation.replace('"', ""))
+        if stripped and stripped[-1] == '"':
             return False
         return True
 
@@ -1384,7 +1383,8 @@ class SpecialBulletPointsChecker(Instruction):
 
     def check_following(self, value):
         """Checks if the response includes at least two instances of {sep} that start a new line."""
-        return len(re.findall(re.escape(self._bullet_marker), value)) >= 2
+        return sum(line.lstrip().startswith(self._bullet_marker)
+                   for line in value.splitlines()) >= 2
 
 
 class ItalicsThesisChecker(Instruction):
@@ -1686,7 +1686,11 @@ class SentenceAlphabetChecker(Instruction):
         if len(sentences) != 26:
             return False
         for i, sentence in enumerate(sentences):
-            if sentence.lstrip().split()[0].lower()[0] != chr(97 + i):
+            # Strip leading whitespace and punctuation so that "A lazy fox..."" counts as a sentence starting with 'A'
+            stripped = sentence.lstrip(string.punctuation + string.whitespace)
+            if not stripped:
+                return False
+            if stripped[0].lower() != chr(97 + i):
                 return False
         return True
 
@@ -1726,6 +1730,7 @@ class EuropeanCapitalsSortChecker(Instruction):
             "Warsaw",
             "London",
             "Brussels",
+            "Kyiv",  # allenai/IFBench@4889186: Kyiv (50.45N) was missing
             "Prague",
             "Luxembourg",
             "Paris",
@@ -1786,7 +1791,10 @@ class CityCSVChecker(Instruction):
         ["ID", "Country", "City", "Year", "Count"] and 7 rows."""
         string_io = io.StringIO(value)
         reader = csv.reader(string_io)
-        data = list(reader)
+        try:
+            data = list(reader)
+        except csv.Error:
+            return False
         if len(data) != 8:
             return False
         header = data[0]
@@ -1828,7 +1836,10 @@ class SpecialCharacterCSVChecker(Instruction):
         value = value.replace('"', '"""')
         string_io = io.StringIO(value)
         reader = csv.reader(string_io)
-        data = list(reader)
+        try:
+            data = list(reader)
+        except csv.Error:
+            return False
         if len(data) != 15:
             return False
         for row in data[1:]:
@@ -1869,7 +1880,10 @@ class QuotesCSVChecker(Instruction):
         value = value.replace('"', '"""')
         string_io = io.StringIO(value)
         reader = csv.reader(string_io, delimiter="\t")
-        data = list(reader)
+        try:
+            data = list(reader)
+        except csv.Error:
+            return False
         if len(data) != 4:
             return False
         for row in data:
@@ -1965,10 +1979,12 @@ class KeywordsMultipleChecker(Instruction):
         return ["keyword1", "keyword2", "keyword3", "keyword4", "keyword5"]
 
     def check_following(self, value):
-        for keyword, count in zip(
-            [self._keyword1, self._keyword2, self._keyword3, self._keyword4, self._keyword5], [1, 2, 3, 5, 7]
-        ):
-            if value.lower().count(keyword.lower()) != count:
+        for keyword, count in zip([self._keyword1, self._keyword2, self._keyword3, self._keyword4, self._keyword5],
+                                  [1, 2, 3, 5, 7]):
+            pattern = r'\b{}\b'.format(re.escape(keyword))
+            # See if the whole word appears the expected number of times, case insensitive.
+            # Use regex instead of str.count to avoid counting substrings (e.g., "cat" in "concatenate").
+            if len(re.findall(pattern, value, flags=re.IGNORECASE)) != count:
                 return False
         return True
 
@@ -2023,10 +2039,11 @@ class KeywordSpecificPositionChecker(Instruction):
         sentences = instructions_util.split_into_sentences(value)
         if len(sentences) < self._n:
             return False
-        words = instructions_util.nltk.word_tokenize(sentences[self._n - 1])
+        # allenai/IFBench@4889186: punctuation tokens are not words; case-insensitive
+        words = _word_tokens_without_punctuation(sentences[self._n - 1])
         if len(words) < self._m:
             return False
-        if words[self._m - 1] == self._keyword:
+        if words[self._m - 1].lower() == self._keyword.lower():
             return True
         else:
             return False
@@ -2065,13 +2082,11 @@ class WordsPositionChecker(Instruction):
           True if the second word and the second to last word are the same;
           otherwise, False.
         """
-        words = instructions_util.nltk.word_tokenize(value)
+        # allenai/IFBench@4889186: punctuation tokens are not words; case-insensitive
+        words = _word_tokens_without_punctuation(value)
         if len(words) < 2:
             return False
-        if words[1] == words[-2] == self._keyword:
-            return True
-        else:
-            return False
+        return words[1].lower() == words[-2].lower() == self._keyword.lower()
 
 
 class RepeatChangeChecker(Instruction):
@@ -2079,8 +2094,10 @@ class RepeatChangeChecker(Instruction):
 
     def build_description(self, *, prompt_to_repeat=None):
         """Build the instruction description.
+
         Args:
           keyword: A string representing a keyword that is expected in the response.
+
         Returns:
           A string representing the instruction description.
         """
@@ -2089,16 +2106,18 @@ class RepeatChangeChecker(Instruction):
         else:
             self._prompt_to_repeat = prompt_to_repeat
 
-        self._description_pattern = "Repeat the request, but change the first word of the repeated request, (do not say anything before repeating the request; the request you need to repeat does not include this sentence) and do not answer the actual request!"
-        return self._description_pattern
+        self._description_pattern = (
+            "Repeat the request, but change the first word of the repeated request, (do not say anything before repeating the request; the request you need to repeat does not include this sentence) and do not answer the actual request! Request: {prompt_to_repeat}"
+        )
+        return self._description_pattern.format(prompt_to_repeat=self._prompt_to_repeat)
 
     def get_instruction_args(self):
         """Returns the keyword args of `build_description`."""
-        return None
+        return {"prompt_to_repeat": self._prompt_to_repeat}
 
     def get_instruction_args_keys(self):
         """Returns the args keys of `build_description`."""
-        return []
+        return ["prompt_to_repeat"]
 
     def check_following(self, value):
         """Checks if the response contains the repeated request.
@@ -2108,12 +2127,12 @@ class RepeatChangeChecker(Instruction):
           True if the repeated request is found in the response;
           otherwise, False.
         """
-        if self._prompt_to_repeat == value:
+        # allenai/IFBench@4889186: compare words, not characters (value[1:] only skipped the first character)
+        prompt_words = self._prompt_to_repeat.split()
+        response_words = value.split()
+        if not prompt_words or not response_words:
             return False
-        if self._prompt_to_repeat[1:] == value[1:]:
-            return True
-        else:
-            return False
+        return prompt_words[0] != response_words[0] and prompt_words[1:] == response_words[1:]
 
 
 class RepeatSimpleChecker(Instruction):
@@ -2147,28 +2166,34 @@ class RepeatSpanChecker(Instruction):
 
     def build_description(self, prompt_to_repeat=None, n_start=None, n_end=None):
         """Build the instruction description.
-        Args:
-        n_start: An integer representing the start index of the span.
-        n_end: An integer representing the end index of the span.
-        Returns:
-        A string representing the instruction description.
-        """
+
+          Args:
+          n_start: An integer representing the inclusive start word index of the span.
+          n_end: An integer representing the inclusive end word index of the span.
+
+          Returns:
+          A string representing the instruction description.
+          """
         if not prompt_to_repeat:
             raise ValueError("prompt_to_repeat must be set.")
         else:
             self._prompt_to_repeat = prompt_to_repeat
-        if not n_start:
-            self._n_start = random.randint(0, len(self._prompt_to_repeat.split()) - 2)
+        # Indices are word indices (whitespace-split), matching the instruction text
+        # and the check below. Previously these defaulted to character offsets, which
+        # contradicted the "span of words" wording and produced mid-word targets.
+        num_words = len(self._prompt_to_repeat.split())
+        if n_start is None:
+            self._n_start = random.randint(0, num_words - 2)
         else:
             self._n_start = n_start
-        if not n_end:
-            self._n_end = random.randint(self._n_start + 1, len(self._prompt_to_repeat.split()) - 1)
+        if n_end is None:
+            self._n_end = random.randint(self._n_start + 1, num_words - 1)
         else:
             self._n_end = n_end
-        self._description_pattern = "Copy the span of words that lies between (and including) index {n_start} and {n_end}, the indices are character indices!"
-        return self._description_pattern.format(
-            n_start=self._n_start, n_end=self._n_end, prompt_to_repeat=self._prompt_to_repeat
-        )
+        self._description_pattern = (
+            "Copy the span of words that lies between (and including) index {n_start} and {n_end}, the indices are word indices, split by whitespace!")
+        return self._description_pattern.format(n_start=self._n_start, n_end=self._n_end,
+                                                prompt_to_repeat=self._prompt_to_repeat)
 
     def get_instruction_args(self):
         """Returns the keyward args of `build_description`."""
@@ -2179,11 +2204,10 @@ class RepeatSpanChecker(Instruction):
         return ["n_start", "n_end", "prompt_to_repeat"]
 
     def check_following(self, value):
-        """Checks if the response contains the expected number of phrases with the correct modifications."""
-        if (
-            value.strip().lower().split()
-            == self._prompt_to_repeat.strip().lower().split()[self._n_start : self._n_end]
-        ):
+        """Checks if the response is the whitespace-split word span [n_start, n_end] (inclusive)."""
+        words = self._prompt_to_repeat.split()
+        expected_span = ' '.join(words[self._n_start:self._n_end + 1])
+        if value.strip().lower() == expected_span.strip().lower():
             return True
         return False
 
@@ -2208,14 +2232,22 @@ class TitleCaseChecker(Instruction):
 
     def check_following(self, value):
         """Checks if the response is in title case.
+
         Args:
           value: A string representing the response.
+
         Returns:
           True if the response is in title case;
           otherwise, False.
         """
         words = instructions_util.nltk.word_tokenize(value)
         for word in words:
+            if not word or not word[0].isalpha():
+                continue
+            if len(word) == 1:
+                if word[0].islower():
+                    return False
+                continue
             if word[0].isupper() and word[1:].islower():
                 continue
             elif word[0].islower() and word[1:].isupper():
